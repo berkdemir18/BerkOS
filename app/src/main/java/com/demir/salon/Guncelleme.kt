@@ -23,8 +23,6 @@ import org.json.JSONObject
  * Kendiliğinden hiçbir şey kurulmaz: kullanıcı "Güncelle" der, son onayı Android'in kendi ekranı ister.
  */
 object Guncelleme {
-    /** Sadece herkese açık sürüm bakar; özel çeşidin paketi başka, buradaki APK onun üstüne kurulmaz. */
-    private const val GENEL_PAKET = "com.berkos.tv"
     private const val KAYNAK = "https://api.github.com/repos/berkdemir18/BerkOS/releases/latest"
     private const val INDIRME = "https://github.com/berkdemir18/BerkOS/releases/download/"
     private const val GUN_MS = 24 * 60 * 60_000L
@@ -38,12 +36,13 @@ object Guncelleme {
     // Radyo önce: BerkOS kendini güncellerken kapanır, sırada bekleyen iş kalmasın.
     private val PARCALAR = listOf(
         Parca("Radyo", RadyoKoprusu.PAKET, "BerkOS-Radyo.apk"),
-        Parca("BerkOS", GENEL_PAKET, "BerkOS.apk"),
+        // Her çeşit yayında kendi paketini arar (Ek.YAYIN_DOSYASI); o yayında yoksa önerilmez.
+        Parca("BerkOS", BuildConfig.APPLICATION_ID, Ek.YAYIN_DOSYASI),
     )
 
     class Yeni internal constructor(val surum: String, val notlar: String, internal val dosyalar: JSONArray, internal val eksik: List<String>) {
         /** "BerkOS 1.2", sadece radyo eskiyse "Radyo 1.2". */
-        val ad get() = (if (GENEL_PAKET in eksik) "BerkOS " else "Radyo ") + surum
+        val ad get() = (if (BuildConfig.APPLICATION_ID in eksik) "BerkOS " else "Radyo ") + surum
     }
 
     /** İndirme ve kurulum sürerken ana ekrana yazılacaklar. */
@@ -57,7 +56,7 @@ object Guncelleme {
 
     /** Zamanı geldiyse GitHub'a sorar; hata sessiz geçilir. Bitince [cb]. */
     fun bak(ctx: Context, cb: () -> Unit) {
-        if (ctx.packageName != GENEL_PAKET || bakiliyor) return
+        if (bakiliyor) return
         val p = Salon.ayarlar(ctx)
         val gecen = System.currentTimeMillis() - p.getLong("guncelleme_bakildi", 0)
         if (gecen in 0 until GUN_MS) return
@@ -88,7 +87,6 @@ object Guncelleme {
 
     /** Son bakışta görülen, TV'dekinden yeni sürüm; yoksa null. */
     fun yeni(ctx: Context): Yeni? = runCatching {
-        if (ctx.packageName != GENEL_PAKET) return null
         val j = JSONObject(Salon.ayarlar(ctx).getString("guncelleme", null) ?: return null)
         val surum = j.getString("surum")
         val dosyalar = j.getJSONArray("dosyalar")
@@ -143,6 +141,7 @@ object Guncelleme {
         Ag.arkada {
             val klasor = File(ctx.cacheDir, "guncelleme").apply { deleteRecursively(); mkdirs() }
             val f = File(klasor, x.dosya)
+            var siradaki = false
             try {
                 soyle("${x.ad} ${y.surum} indiriliyor…")
                 // Wi-Fi bir an kopunca bütün güncelleme yanmasın.
@@ -156,9 +155,11 @@ object Guncelleme {
                         Thread.sleep(2_000)
                     }
                 }
+                if (x.paket == ctx.packageName) Ek.paketiAc(f)
                 if (!dogrula(ctx, x, y.surum, f)) {
-                    soyle("${x.ad} zaten güncel")
+                    // O yayında bu uygulama değişmemiş: sıradakine geç.
                     suruyor = false
+                    siradaki = true
                     return@arkada
                 }
                 kur(ctx, x, f)
@@ -169,6 +170,7 @@ object Guncelleme {
                 soyle(if (e is Gecersiz) "İndirilen dosya doğrulanamadı, kurulmadı" else "Güncelleme indirilemedi, sonra yeniden dene")
             } finally {
                 klasor.deleteRecursively()
+                if (siradaki) { if (yeni(ctx) != null) baslat(ctx) else soyle("${x.ad} zaten güncel") }
             }
         }
     }
@@ -232,6 +234,8 @@ object Guncelleme {
             setSize(f.length())
         })
         oturum = no
+        // Kurulum bu süreci kapatır; yeni sürüm açılınca geri dönmesi gerektiğini buradan anlar.
+        if (x.paket == ctx.packageName) Salon.ayarlar(ctx).edit().putLong("guncelleme_kuruluyor", System.currentTimeMillis()).commit()
         kurucu.openSession(no).use { s ->
             s.openWrite("apk", 0, f.length()).use { c -> f.inputStream().use { it.copyTo(c) }; s.fsync(c) }
             // Kurulum servisi sonucu bu niyetin içine yazıyor: değiştirilebilir olmalı (hedefi açıkça belli).
@@ -240,6 +244,12 @@ object Guncelleme {
             s.commit(PendingIntent.getBroadcast(ctx, no, niyet, bayrak).intentSender)
         }
     }
+
+    /** Az önce kutudan güncellendiyse true: ekran BerkOS'a dönmeli. Bilgisayardan kurulumda izlenenin üstüne çıkılmaz. */
+    fun yeniKuruldu(ctx: Context): Boolean =
+        System.currentTimeMillis() - Salon.ayarlar(ctx).getLong("guncelleme_kuruluyor", 0) in 0 until 10 * 60_000L
+
+    fun donuldu(ctx: Context) = Salon.ayarlar(ctx).edit().remove("guncelleme_kuruluyor").apply()
 
     internal fun sonuc(ctx: Context, i: Intent) {
         if (oturum >= 0 && i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != oturum) return

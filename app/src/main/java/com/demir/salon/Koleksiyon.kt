@@ -15,7 +15,7 @@ data class Eser(
     val ad: String,
     val sanatci: String,
     val yil: String,
-    val tur: String, // tablo | uzay | aile
+    val tur: String, // tablo | uzay | aile | foto (telefondan gelen)
     val w: Int,
     val h: Int,
     val varlik: String? = null, // APK içindeki dosya
@@ -46,10 +46,10 @@ object Koleksiyon {
             val aile = Ek.koleksiyon(ctx)
             ((0 until a.length()).map { a.getJSONObject(it) } + (0 until aile.length()).map { aile.getJSONObject(it) }).map { e ->
                 Eser(e.getString("ad"), e.getString("sanatci"), e.getString("yil"), e.getString("tur"),
-                    e.getInt("w"), e.getInt("h"), varlik = e.getString("dosya"))
+                    e.getInt("w"), e.getInt("h"), varlik = e.getString("dosya").takeIf { !e.has("yol") }, dosya = e.optString("yol").ifEmpty { null }?.let(::File))
             }.also { gomulu = it }
         }
-        return g + indirilenler(ctx) + kendiDuvarlari(ctx)
+        return g + indirilenler(ctx) + kendiDuvarlari(ctx) + Fotograflar.eserler(ctx)
     }
 
     /** Kendi duvar kağıtların: adb ile files/duvar/ altına atılır, adı dosya adıdır. */

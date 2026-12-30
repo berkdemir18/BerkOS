@@ -352,6 +352,10 @@ class MainActivity : Activity() {
         Maclar.getir(this, ::maclariGoster)
         Koleksiyon.uzaklariIndir(this)
         Guncelleme.dinleyici = ::guncellemeSoyle
+        if (BuildConfig.VERSION_CODE != Salon.ayarlar(this).getInt("son_surum", 0)) {
+            Salon.ayarlar(this).edit().putInt("son_surum", BuildConfig.VERSION_CODE).apply()
+            Guncelleme.donuldu(this)
+        }
         Guncelleme.bak(this) { if (!isDestroyed) guncellemeSor() }
         if (izinBekleniyor) {
             izinBekleniyor = false
@@ -373,6 +377,7 @@ class MainActivity : Activity() {
         Cam.dur()
         RadyoKoprusu.birak(radyoDinleyici)
         tasimaBitir()
+        if (fotoKutu != null && katmanYigini.lastOrNull()?.first === fotoKutu) katmanKapat()
         ana.removeCallbacks(rafGorevi)
         ana.removeCallbacks(onKurGorevi)
         runCatching { cm()?.unregisterNetworkCallback(agDinleyici) }
@@ -606,25 +611,10 @@ class MainActivity : Activity() {
             setPadding(0, dp(22), 0, dp(26))
         }
         panel.addView(govde)
-        fun dugme(ad: String, tikla: () -> Unit) = TextView(this).apply {
-            text = ad
-            stil(Yazi.sansKalin, 20f, golge = false)
-            setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(KOYU_YAZI, Salon.MUREKKEP)))
-            gravity = Gravity.CENTER
-            setPadding(dp(34), dp(14), dp(34), dp(14))
-            isFocusable = true
-            isClickable = true
-            background = StateListDrawable().apply {
-                fun zemin(renk: Int) = GradientDrawable().apply { setColor(renk); cornerRadius = dp(30).toFloat() }
-                addState(intArrayOf(android.R.attr.state_focused), zemin(Salon.MUREKKEP))
-                addState(intArrayOf(), zemin(0x33FFFFFF))
-            }
-            setOnClickListener { tikla() }
-        }
         val dugmeler = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val sonra = dugme("Sonra") { if (katmanYigini.lastOrNull()?.first === arka) katmanKapat() }
+        val sonra = kutuDugmesi("Sonra") { if (katmanYigini.lastOrNull()?.first === arka) katmanKapat() }
         lateinit var guncelle: TextView
-        guncelle = dugme("Güncelle") {
+        guncelle = kutuDugmesi("Güncelle") {
             // Kutu açık kalır, yeniliklerin yerinde ne olduğu iri yazar.
             sonra.text = "Kapat"
             sonra.requestFocus()
@@ -644,6 +634,101 @@ class MainActivity : Activity() {
         panel.addView(dugmeler)
         arka.addView(panel, FrameLayout.LayoutParams(dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         katmanAc(arka, guncelle)
+    }
+
+    /** Orta ekran kutularının hap düğmesi. */
+    private fun kutuDugmesi(ad: String, tikla: () -> Unit) = TextView(this).apply {
+        text = ad
+        stil(Yazi.sansKalin, 20f, golge = false)
+        setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(KOYU_YAZI, Salon.MUREKKEP)))
+        gravity = Gravity.CENTER
+        setPadding(dp(34), dp(14), dp(34), dp(14))
+        isFocusable = true
+        isClickable = true
+        background = StateListDrawable().apply {
+            fun zemin(renk: Int) = GradientDrawable().apply { setColor(renk); cornerRadius = dp(30).toFloat() }
+            addState(intArrayOf(android.R.attr.state_focused), zemin(Salon.MUREKKEP))
+            addState(intArrayOf(), zemin(0x33FFFFFF))
+        }
+        setOnClickListener { tikla() }
+    }
+
+    // ---------------------------------------------------------------- telefondan fotoğraf
+
+    private var fotoKutu: View? = null
+
+    /**
+     * QR'ı telefonla okutunca açılan sayfadan fotoğraf gelir. Alıcı sadece bu kutu açıkken çalışır; kutu nasıl
+     * kapanırsa kapansın (Bitti, Geri, Ev, başka uygulama) o da kapanır.
+     */
+    private fun fotografEkle() {
+        val gelenler = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val durum = TextView(this).apply { stil(Yazi.sansKalin, 20f, Salon.PIRINC, golge = false) }
+        var sayi = 0
+        val sunucu = runCatching {
+            val duvarlar = duvarAdaylari()
+            val duvar = duvarlar.getOrNull(Math.floorMod(Salon.ayarlar(this).getInt("duvar_sira", 0), duvarlar.size.coerceAtLeast(1)))
+            FotoSunucu(this, duvar) { f ->
+                val b = Fotograflar.kucuk(f, 200)
+                Ag.anada {
+                    if (isDestroyed) return@anada
+                    sayi++
+                    durum.text = if (sayi == 1) "Fotoğraf geldi" else "$sayi fotoğraf geldi"
+                    // Son gelenler, sergideki gibi krem paspartuyla.
+                    gelenler.addView(ImageView(this).apply {
+                        setImageBitmap(b)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(0xFFF1ECE3.toInt())
+                        setPadding(dp(4), dp(4), dp(4), dp(4))
+                    }, 0, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(10) })
+                    if (gelenler.childCount > 5) gelenler.removeViewAt(5)
+                }
+            }
+        }.getOrNull()
+        val adres = sunucu?.adres
+        if (adres == null) {
+            sunucu?.kapat()
+            bildir("TV ev ağına bağlı değil, fotoğraf alınamıyor")
+            return
+        }
+        val arka = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); isClickable = true }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(36), dp(36), dp(44), dp(36))
+        }
+        panel.background = SiviCam(panel, dp(32).toFloat(), mercekDp = 18f, enAzKoyu = .62f)
+        val boy = dp(272)
+        panel.addView(ImageView(this).apply {
+            setImageBitmap(QrKod.resim(adres, boy / 41 + 1, KOYU_YAZI, Salon.MUREKKEP))
+            contentDescription = "Telefonla okutulacak kod"
+        }, LinearLayout.LayoutParams(boy, boy).apply { marginEnd = dp(36) })
+        val sag = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sag.addView(TextView(this).apply { text = "Fotoğraf ekle"; stil(Yazi.serif, 46f, golge = false); includeFontPadding = false })
+        sag.addView(TextView(this).apply {
+            text = "Telefonun kamerasını koda tut, çıkan bağlantıya dokun, fotoğraflarını seç.\n\nTelefon bu TV ile aynı Wi-Fi'da olmalı."
+            stil(Yazi.sans, 19f, golge = false)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, dp(16), 0, dp(18))
+        })
+        sag.addView(durum)
+        sag.addView(gelenler, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(72)).apply { topMargin = dp(10); bottomMargin = dp(20) })
+        val bitti = kutuDugmesi("Bitti") { if (katmanYigini.lastOrNull()?.first === arka) katmanKapat() }
+        sag.addView(bitti, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(sag, LinearLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT))
+        arka.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        // Fotoğraf seçilirken ekran koruyucu araya girip kutuyu kapatmasın.
+        arka.keepScreenOn = true
+        arka.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                sunucu.kapat()
+                if (fotoKutu === arka) fotoKutu = null
+                Ag.arkada { val yeni = Koleksiyon.yukle(this@MainActivity); Ag.anada { eserler = yeni } }
+            }
+        })
+        fotoKutu = arka
+        katmanAc(arka, bitti)
     }
 
     // ---------------------------------------------------------------- hava
@@ -923,7 +1008,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- duvar resmi
 
-    private fun duvarAdaylari() = eserler.filter { (it.tur == "tablo" || it.tur == "uzay") && it.oran >= 1.25f }
+    private fun duvarAdaylari() = eserler.filter { (it.tur == "tablo" || it.tur == "uzay" || it.tur == "foto") && it.oran >= 1.25f }
 
     private fun duvarIleri() {
         val p = Salon.ayarlar(this)
@@ -1846,6 +1931,7 @@ class MainActivity : Activity() {
             yeni?.let { y -> "Güncelle: ${y.ad}" to { guncellemeKutusu(y) } },
             "Duvar resmini değiştir" to { duvarIleri() },
             "Duvar resmi seç" to { duvarSec() },
+            "Telefondan fotoğraf ekle" to { fotografEkle() },
             "Sergiyi şimdi başlat" to { startActivity(Intent(this, SergiActivity::class.java)) },
             (if (yardimci) "Ev tuşu yardımcısı: açık" else "Ev tuşu yardımcısını aç") to { yardimciAyari() },
             "Satırları düzenle" to { satirlariDuzenle() },

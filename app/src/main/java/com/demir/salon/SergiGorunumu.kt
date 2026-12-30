@@ -158,10 +158,10 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
         panolar.forEach { it.bosalt() }
     }
 
-    /** Aile kareleri (varsa) araya serpiştirilsin: her 6 eserden biri. */
+    /** Aile kareleri ve telefondan eklenen fotoğraflar (varsa) araya serpiştirilsin: her 6 eserden biri. */
     private fun karistir(hepsi: List<Eser>): List<Eser> {
-        val aile = hepsi.filter { it.tur == "aile" }.shuffled()
-        val diger = hepsi.filter { it.tur != "aile" }.shuffled()
+        val aile = hepsi.filter { it.tur in KENDI }.shuffled()
+        val diger = hepsi.filter { it.tur !in KENDI }.shuffled()
         if (aile.isEmpty()) return diger
         val sonuc = mutableListOf<Eser>()
         var a = 0
@@ -226,7 +226,7 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
             val enG = width * 0.80f
             val enY = height * 0.78f
             var olcek = min(enG / b.width, enY / b.height)
-            val pay = if (e.tur == "aile") dp(10) else dp(7)
+            val pay = if (e.tur in KENDI) dp(10) else dp(7)
             // Yatay tablo saatin sütununa taşıyorsa çerçeve sola kayar, yine sığmazsa küçülür; tarih çerçevenin üstüne binmesin.
             val saatPayi = saatSutunu()
             val bos = (width - dp(48) - saatPayi).toFloat()
@@ -237,7 +237,7 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
             } else p.cerceve.translationX = 0f
             p.cerceve.layoutParams = LayoutParams((b.width * olcek).toInt() + pay * 2, (b.height * olcek).toInt() + pay * 2, Gravity.CENTER)
             p.cerceve.setPadding(pay, pay, pay, pay)
-            p.cerceve.setBackgroundColor(if (e.tur == "aile") 0xFFF1ECE3.toInt() else 0xFF1B1612.toInt())
+            p.cerceve.setBackgroundColor(if (e.tur in KENDI) 0xFFF1ECE3.toInt() else 0xFF1B1612.toInt())
             p.cerceve.elevation = dp(28).toFloat()
             p.cerceve.visibility = View.VISIBLE
             p.on.setImageBitmap(b)
@@ -255,8 +255,10 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
         p.animate().alpha(1f).setDuration(2500).withEndAction { if (calisiyor) eski.bosalt() }.start()
 
         plakaKutusu.animate().alpha(0f).setDuration(600).withEndAction {
+            // Kendi fotoğrafının künyesi yok.
+            if (e.tur == "foto") return@withEndAction
             plakaAd.text = e.ad
-            plakaAlt.text = "${e.sanatci} · ${e.yil}".buyukTr()
+            plakaAlt.text = listOf(e.sanatci, e.yil).filter { it.isNotBlank() }.joinToString(" · ").buyukTr()
             plakaKutusu.animate().alpha(1f).setDuration(1500).start()
         }.start()
     }
@@ -279,6 +281,7 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
     }
 
     companion object {
+        private val KENDI = setOf("aile", "foto")
         private const val SURE_MS = 40_000L
         private const val GECE_SURE_MS = 120_000L
     }

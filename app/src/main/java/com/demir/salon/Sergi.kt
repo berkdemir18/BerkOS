@@ -121,6 +121,8 @@ class EvTusuServisi : AccessibilityService() {
         ekranAcik = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
         ana.removeCallbacks(ezanBak)
         ana.post(ezanBak)
+        // Güncelleme bitince ekran Google TV'de kalıyor; AcilisAlici'nin açmasına Android bu servis bağlanmadan izin vermiyor.
+        if (Guncelleme.yeniKuruldu(this)) ana.postDelayed({ if (Guncelleme.yeniKuruldu(this)) anaEkraniAc(this) }, 700)
     }
 
     override fun onDestroy() {
@@ -399,6 +401,6 @@ class EvTusuServisi : AccessibilityService() {
 /** TV açılışında ve güncelleme kurulunca Salon'u bir kez denemek için; asıl işi Ev tuşu yardımcısı görür. */
 class AcilisAlici : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) EvTusuServisi.anaEkraniAc(ctx)
+        if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED && Guncelleme.yeniKuruldu(ctx)) EvTusuServisi.anaEkraniAc(ctx)
     }
 }

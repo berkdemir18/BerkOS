@@ -36,6 +36,9 @@ android {
         }
     }
 
+    // Özel çeşidin fotoğrafları normalde pakete girmez; TV'ye ilk kurulumda -PfotolarIle ile eklenir.
+    if (hasProperty("fotolarIle")) sourceSets.findByName("aile")?.assets?.srcDir("src/aile/foto")
+
     signingConfigs {
         create("salon") {
             storeFile = rootProject.file("salon.jks")
@@ -44,6 +47,8 @@ android {
             keyPassword = imza.getProperty("sifre")
         }
     }
+
+    buildFeatures { buildConfig = true }
 
     buildTypes {
         release {
