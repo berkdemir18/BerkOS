@@ -22,7 +22,7 @@ android {
         targetSdk = 34
         versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMddHH")).toInt()
         // BerkOS ile aynı numara: güncelleme kontrolü ikisini de aynı yayınla karşılaştırır.
-        versionName = "1.2"
+        versionName = "1.3"
     }
 
     // genel: herkese açık. Sürüme özel ayarlar src/<çeşit>/java/.../Ek.kt içinde.

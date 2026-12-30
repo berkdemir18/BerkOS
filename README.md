@@ -36,6 +36,7 @@ Script adb'yi gerekirse Google'ın kendi sunucusundan indirir, BerkOS'u ve Radyo
 - Cam uygulama çubuğu, tüm uygulamalar, arka planı temizle
 - Güncelleme TV'den: yeni sürüm çıkınca BerkOS haber verir, "Güncelle" deyince kendisini ve Radyo'yu indirir
 - Sergi: TV boşta kalınca kamu malı tablolar ve NASA uzay fotoğrafları
+- Telefondan fotoğraf: Ayarlar › *Telefondan fotoğraf ekle*, QR'ı okut, seç. Sergide ve duvar kâğıdında görünür
 
 ## Radyo
 
@@ -46,6 +47,8 @@ Ayrı bir uygulama (`com.demir.radyo`), kurulum paketiyle birlikte gelir. 557 T�
 **Erişilebilirlik (Ev tuşu yardımcısı):** Ev tuşuna basınca Google TV kendi ekranını açıyor; BerkOS bunu fark edip öne geçmek için kullanır. Google TV ekranındayken sadece "İzlemeye devam edin" başlıklarını okur. Başka uygulamaların ekranını okumaz, hiçbir yere bir şey göndermez.
 
 **Uygulama yükleme:** Sadece "Güncelle" dediğinde, yeni sürümü bu deponun Releases sayfasından indirip Android'in kurulum onayını açmak için. BerkOS günde en fazla bir kez GitHub'a yeni sürüm var mı diye bakar; kendiliğinden bir şey kurmaz.
+
+**Telefondan fotoğraf:** Alıcı sadece QR kutusu açıkken ev ağında çalışır, adresi her açılışta değişir. Fotoğraflar TV'nin hafızasında kalır. Aktarım şifresiz HTTP'dir; güvendiğin ağda kullan.
 
 Hesap yok, reklam yok, takip yok. Android TV 8 ve üstü.
 
