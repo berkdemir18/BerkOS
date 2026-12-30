@@ -396,9 +396,9 @@ class EvTusuServisi : AccessibilityService() {
     }
 }
 
-/** TV açılışında Salon'u bir kez denemek için; asıl işi Ev tuşu yardımcısı görür. */
+/** TV açılışında ve güncelleme kurulunca Salon'u bir kez denemek için; asıl işi Ev tuşu yardımcısı görür. */
 class AcilisAlici : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED) EvTusuServisi.anaEkraniAc(ctx)
+        if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) EvTusuServisi.anaEkraniAc(ctx)
     }
 }

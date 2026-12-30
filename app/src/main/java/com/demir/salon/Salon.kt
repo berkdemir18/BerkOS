@@ -147,7 +147,7 @@ object Ag {
     private fun baglan(url: String, tarayici: Boolean = false) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 25_000
-        setRequestProperty("User-Agent", if (tarayici) TARAYICI else "BerkOS/1.1 (Google TV ana ekrani)")
+        setRequestProperty("User-Agent", if (tarayici) TARAYICI else "BerkOS/1.2 (Google TV ana ekrani)")
         setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9")
         setRequestProperty("AIC-User-Agent", "berkos-tv-launcher")
     }
@@ -188,6 +188,17 @@ object Ag {
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}: $url")
             return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Büyük dosyayı belleğe almadan okur. */
+    fun akis(url: String, oku: (java.io.InputStream) -> Unit) {
+        val c = baglan(url)
+        try {
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}: $url")
+            c.inputStream.use(oku)
         } finally {
             c.disconnect()
         }

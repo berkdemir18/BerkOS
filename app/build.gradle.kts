@@ -22,7 +22,7 @@ android {
         targetSdk = 34
         // Her derlemede artan sürüm: yyMMddHH (ör. 26102614). Ayarlar menüsünün altında yazar.
         versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMddHH")).toInt()
-        versionName = "1.1"
+        versionName = "1.2"
     }
 
     // genel: herkese açık BerkOS. Sürüme özel parçalar src/<çeşit>/java/.../Ek.kt içinde.

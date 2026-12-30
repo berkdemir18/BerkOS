@@ -34,6 +34,7 @@ Script adb'yi gerekirse Google'ın kendi sunucusundan indirir, BerkOS'u ve Radyo
 - Süper Lig maçları: saat, kanal, canlı skor, maç detayı
 - İzlemeye devam et, takip ettiğin YouTube kanallarından yeni videolar, Netflix Türkiye ilk 10
 - Cam uygulama çubuğu, tüm uygulamalar, arka planı temizle
+- Güncelleme TV'den: yeni sürüm çıkınca BerkOS haber verir, "Güncelle" deyince kendisini ve Radyo'yu indirir
 - Sergi: TV boşta kalınca kamu malı tablolar ve NASA uzay fotoğrafları
 
 ## Radyo
@@ -43,6 +44,8 @@ Ayrı bir uygulama (`com.demir.radyo`), kurulum paketiyle birlikte gelir. 557 T�
 ## İzinler
 
 **Erişilebilirlik (Ev tuşu yardımcısı):** Ev tuşuna basınca Google TV kendi ekranını açıyor; BerkOS bunu fark edip öne geçmek için kullanır. Google TV ekranındayken sadece "İzlemeye devam edin" başlıklarını okur. Başka uygulamaların ekranını okumaz, hiçbir yere bir şey göndermez.
+
+**Uygulama yükleme:** Sadece "Güncelle" dediğinde, yeni sürümü bu deponun Releases sayfasından indirip Android'in kurulum onayını açmak için. BerkOS günde en fazla bir kez GitHub'a yeni sürüm var mı diye bakar; kendiliğinden bir şey kurmaz.
 
 Hesap yok, reklam yok, takip yok. Android TV 8 ve üstü.
 

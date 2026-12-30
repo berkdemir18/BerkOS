@@ -58,7 +58,7 @@ object Ag {
     private fun baglan(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 20_000
-        setRequestProperty("User-Agent", "BerkOSRadyo/1.0 (Google TV)")
+        setRequestProperty("User-Agent", "BerkOSRadyo/1.2 (Google TV)")
     }
 
     fun metin(url: String): String {

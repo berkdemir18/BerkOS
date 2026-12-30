@@ -95,6 +95,10 @@ class MainActivity : Activity() {
     private lateinit var cHavaAciklama: TextView
     private lateinit var cHavaDetay: TextView
     private lateinit var baglantiYazisi: TextView
+    /** Açık güncelleme kutusundaki iri durum yazısı ("indiriliyor… %40"); kutu kapalıysa null. */
+    private var guncellemeDurumu: TextView? = null
+    /** "Bu kaynağa izin ver" ekranına gidildi: izinle dönülürse güncelleme kaldığı yerden sürsün. */
+    private var izinBekleniyor = false
 
     /** Sakin hâl: tablo, saat, hava. Geniş hâl: aşağı inince sayfa kayar, satırlar açılır, üstte çubuk kalır. */
     private var genis = false
@@ -334,7 +338,7 @@ class MainActivity : Activity() {
         Ag.arkada { val yeni = Koleksiyon.yukle(this); Ag.anada { eserler = yeni } }
         // Perdenin görüntüsü Ev'e dönüşteki hâl olsun (odak şeridin başında).
         kok.postDelayed({ if (hasWindowFocus()) anaEkranGoruntusu() }, 1_500)
-        kok.postDelayed({ yardimciSor() }, 2_500)
+        kok.postDelayed({ if (!guncellemeSor()) yardimciSor() }, 2_500)
         alicikaydet(saatAlici, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -347,6 +351,12 @@ class MainActivity : Activity() {
         // Namaz vakitleri şimdilik ekranda yok (kod duruyor); yerinde 4 büyüklerin maçları.
         Maclar.getir(this, ::maclariGoster)
         Koleksiyon.uzaklariIndir(this)
+        Guncelleme.dinleyici = ::guncellemeSoyle
+        Guncelleme.bak(this) { if (!isDestroyed) guncellemeSor() }
+        if (izinBekleniyor) {
+            izinBekleniyor = false
+            if (Guncelleme.izinVar(this)) Guncelleme.baslat(this) else guncellemeSoyle("İzin verilmedi, güncelleme yapılmadı")
+        }
         // Dönüşte ekran hemen kullanılabilsin: satırları tazelemek biraz sonra, arka planda; değişen satır yeniden kurulur.
         rafKurBekle(if (raflar.childCount == 0) 0 else 1_500)
     }
@@ -372,6 +382,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         runCatching { unregisterReceiver(paketAlici) }
+        Guncelleme.dinleyici = null
         ana.removeCallbacksAndMessages(null)
     }
 
@@ -549,6 +560,90 @@ class MainActivity : Activity() {
         val onceYoktu = baglantiYazisi.visibility == View.VISIBLE
         baglantiYazisi.visibility = if (var_) View.GONE else View.VISIBLE
         if (var_ && onceYoktu) { rafImzasi = ""; rafKurBekle(500) }
+    }
+
+    // ---------------------------------------------------------------- güncelleme
+
+    /** Yeni sürüm varsa kutuyu kendiliğinden açar; "Sonra" denirse aynı sürüm için 3 gün susar. Açtıysa true. */
+    private fun guncellemeSor(): Boolean {
+        if (isDestroyed || !hasWindowFocus() || katmanYigini.isNotEmpty() || genis || tasinan != null) return false
+        val y = Guncelleme.yeni(this) ?: return false
+        val p = Salon.ayarlar(this)
+        if (p.getString("guncelleme_soruldu", "") == y.ad &&
+            System.currentTimeMillis() - p.getLong("guncelleme_soruldu_zaman", 0) in 0 until 3 * 24 * 60 * 60_000L) return false
+        p.edit().putString("guncelleme_soruldu", y.ad).putLong("guncelleme_soruldu_zaman", System.currentTimeMillis()).apply()
+        guncellemeKutusu(y)
+        return true
+    }
+
+    /** İndirme ve kurulum haberi: kutu açıksa içine iri yazılır, kapatıldıysa altta çıkar. */
+    private fun guncellemeSoyle(yazi: String) {
+        val t = guncellemeDurumu?.takeIf { it.isAttachedToWindow }
+        if (t != null) t.text = yazi else bildir(yazi)
+    }
+
+    /** Ekranın ortasında, koltuktan okunacak boyda güncelleme kutusu. */
+    private fun guncellemeKutusu(y: Guncelleme.Yeni) {
+        val arka = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); isClickable = true }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(40), dp(32), dp(40), dp(34))
+        }
+        panel.background = SiviCam(panel, dp(32).toFloat(), mercekDp = 18f, enAzKoyu = .62f)
+        val ust = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        ust.addView(ImageView(this).apply { setImageResource(R.drawable.ikon) }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { marginEnd = dp(22) })
+        val basliklar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        basliklar.addView(TextView(this).apply { text = "Yeni sürüm geldi"; stil(Yazi.sansKalin, 17f, Salon.PIRINC, golge = false) })
+        basliklar.addView(TextView(this).apply { text = y.ad; stil(Yazi.serif, 46f, golge = false); includeFontPadding = false })
+        ust.addView(basliklar)
+        panel.addView(ust)
+        val govde = TextView(this).apply {
+            text = y.notlar.ifBlank { "Birkaç dakika sürer, ayarların olduğu gibi kalır." }
+            stil(Yazi.sans, 19f, golge = false)
+            setLineSpacing(dp(5).toFloat(), 1f)
+            maxLines = 8
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(22), 0, dp(26))
+        }
+        panel.addView(govde)
+        fun dugme(ad: String, tikla: () -> Unit) = TextView(this).apply {
+            text = ad
+            stil(Yazi.sansKalin, 20f, golge = false)
+            setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(KOYU_YAZI, Salon.MUREKKEP)))
+            gravity = Gravity.CENTER
+            setPadding(dp(34), dp(14), dp(34), dp(14))
+            isFocusable = true
+            isClickable = true
+            background = StateListDrawable().apply {
+                fun zemin(renk: Int) = GradientDrawable().apply { setColor(renk); cornerRadius = dp(30).toFloat() }
+                addState(intArrayOf(android.R.attr.state_focused), zemin(Salon.MUREKKEP))
+                addState(intArrayOf(), zemin(0x33FFFFFF))
+            }
+            setOnClickListener { tikla() }
+        }
+        val dugmeler = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val sonra = dugme("Sonra") { if (katmanYigini.lastOrNull()?.first === arka) katmanKapat() }
+        lateinit var guncelle: TextView
+        guncelle = dugme("Güncelle") {
+            // Kutu açık kalır, yeniliklerin yerinde ne olduğu iri yazar.
+            sonra.text = "Kapat"
+            sonra.requestFocus()
+            guncelle.visibility = View.GONE
+            govde.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f)
+            guncellemeDurumu = govde
+            if (Guncelleme.izinVar(this)) { govde.text = "Hazırlanıyor…"; Guncelleme.baslat(this) }
+            else {
+                izinBekleniyor = true
+                govde.text = "Açılan ekranda BerkOS'a izin ver, sonra Geri'ye bas."
+                // Yazı okunsun diye izin ekranı biraz sonra gelir.
+                ana.postDelayed({ if (izinBekleniyor && govde.isAttachedToWindow) Guncelleme.izinIste(this) else izinBekleniyor = false }, 2_500)
+            }
+        }
+        dugmeler.addView(guncelle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(14) })
+        dugmeler.addView(sonra)
+        panel.addView(dugmeler)
+        arka.addView(panel, FrameLayout.LayoutParams(dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        katmanAc(arka, guncelle)
     }
 
     // ---------------------------------------------------------------- hava
@@ -1746,7 +1841,9 @@ class MainActivity : Activity() {
     private fun ayarlar() {
         val yardimci = evTusuYardimcisiAcik()
         val gtvVarsayilan = Salon.ayarlar(this).getBoolean("varsayilan_gtv", false)
-        secenekler("BerkOS", listOf(
+        val yeni = Guncelleme.yeni(this)
+        secenekler("BerkOS", listOfNotNull(
+            yeni?.let { y -> "Güncelle: ${y.ad}" to { guncellemeKutusu(y) } },
             "Duvar resmini değiştir" to { duvarIleri() },
             "Duvar resmi seç" to { duvarSec() },
             "Sergiyi şimdi başlat" to { startActivity(Intent(this, SergiActivity::class.java)) },
@@ -1980,6 +2077,7 @@ class MainActivity : Activity() {
         if (dipnot.isNotBlank()) panel.addView(TextView(this).apply {
             text = dipnot
             stil(Yazi.sans, 11f, Salon.SOLUK, golge = false)
+            maxWidth = dp(520)
             setPadding(dp(14), dp(12), dp(14), 0)
         })
         arka.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
