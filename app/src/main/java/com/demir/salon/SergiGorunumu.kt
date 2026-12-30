@@ -66,6 +66,8 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
     private var liste = listOf<Eser>()
     private var sira = 0
     private var calisiyor = false
+    /** Üst üste açılamayan resim sayısı: hiçbiri açılmıyorsa durmadan denemesin. */
+    private var acilamayan = 0
 
     private val sonrakiGorev = Runnable { sonraki() }
     private val saatGorevi = object : Runnable {
@@ -193,12 +195,18 @@ class SergiGorunumu(ctx: Context) : FrameLayout(ctx) {
         val cerceveli = e.tur == "aile" || e.oran < 1.55f || e.oran > 2.0f
         val genislik = resources.displayMetrics.widthPixels.coerceIn(1280, 1920)
         Ag.arkada {
-            val b = Koleksiyon.bitmap(context, e, genislik) ?: run { Ag.anada { sonraki() }; return@arkada }
+            val b = Koleksiyon.bitmap(context, e, genislik)
+            if (b == null) {
+                Ag.anada { if (++acilamayan < liste.size) sonraki() }
+                return@arkada
+            }
             val bulanik = if (cerceveli) bulaniklastir(b) else null
-            Ag.anada { if (calisiyor) goster(e, b, bulanik) }
+            Ag.anada { acilamayan = 0; if (calisiyor) goster(e, b, bulanik) }
         }
         // Gece daha seyrek değişsin.
         val s = LocalDateTime.now().hour
+        // Açılamayan resimden sonra buraya hemen dönülüyor: eski sayaç kalırsa tablolar üst üste değişir.
+        removeCallbacks(sonrakiGorev)
         postDelayed(sonrakiGorev, if (s >= 23 || s < 6) GECE_SURE_MS else SURE_MS)
     }
 

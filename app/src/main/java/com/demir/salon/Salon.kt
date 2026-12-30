@@ -63,6 +63,8 @@ object Salon {
             val sehir = o.optString("city").ifBlank { o.optString("region") }.ifBlank { return@arkada }
             // Şehir 81 ilden biriyse il merkezi (adı Türkçe yazılsın), değilse IP'nin verdiği nokta.
             val il = Sehirler.ILLER.firstOrNull { Sehirler.sade(it.ad) == Sehirler.sade(sehir) }
+            // Bu arada şehir elle seçildiyse IP'den bulunan onun üstüne yazmasın.
+            if (p.contains("konum_ad")) return@arkada
             konumKaydet(ctx, il ?: Konum(sehir, o.getString("latitude").toDouble(), o.getString("longitude").toDouble()))
             Ag.anada(bitti)
         }
@@ -150,13 +152,17 @@ object Ag {
         setRequestProperty("AIC-User-Agent", "berkos-tv-launcher")
     }
 
-    /** Adres yönlendirmesiz 200 dönüyor mu (YouTube Shorts tespiti için). */
+    /** Adres yönlendirmesiz 200 dönüyor mu (YouTube Shorts tespiti için). Hata cevabı "hayır" sayılmaz, fırlatılır. */
     fun yonlendirmeYok(url: String): Boolean {
         val c = baglan(url, tarayici = true)
         try {
             c.instanceFollowRedirects = false
             c.requestMethod = "HEAD"
-            return c.responseCode == 200
+            return when (val kod = c.responseCode) {
+                200 -> true
+                in 300..399 -> false
+                else -> throw IOException("HTTP $kod: $url")
+            }
         } finally {
             c.disconnect()
         }
@@ -187,7 +193,14 @@ object Ag {
         }
     }
 
-    fun dosyaya(url: String, hedef: File) {
+    /** Aynı dosya aynı anda iki yerden istenince (aynı arma iki kartta) biri ötekinin yarım dosyasını bozmasın. */
+    private val inenler = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    fun dosyaya(url: String, hedef: File) = synchronized(inenler.getOrPut(hedef.path) { Any() }) {
+        if (!hedef.exists()) indir(url, hedef)
+    }
+
+    private fun indir(url: String, hedef: File) {
         val c = baglan(url)
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}: $url")
@@ -198,6 +211,16 @@ object Ag {
             c.disconnect()
         }
     }
+}
+
+/** org.json, JSON'daki null'ı "null" yazısı olarak veriyor; adres ve başlıklarda boş sayılsın. */
+fun org.json.JSONObject.yazi(ad: String): String = if (isNull(ad)) "" else optString(ad)
+
+/** Önce yan dosyaya yazıp yerine koyar: TV tam o anda kapanırsa kayıt yarım kalmasın. */
+fun File.guvenliYaz(metin: String) {
+    val gecici = File("$path.yeni")
+    gecici.writeText(metin)
+    if (!gecici.renameTo(this)) writeText(metin)
 }
 
 fun Context.dp(v: Number): Int =

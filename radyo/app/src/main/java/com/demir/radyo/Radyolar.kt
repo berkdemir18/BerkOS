@@ -175,18 +175,21 @@ object Logo {
     private val bellek = object : LruCache<String, Sonuc>(10 * 1024 * 1024) {
         override fun sizeOf(k: String, s: Sonuc) = s.resim.byteCount
     }
-    private val olmayan = HashSet<String>()
+    /** İnmeyen logolar ve ne zaman denendiği: internet yokken açılınca logolar gün boyu boş kalmasın. */
+    private val olmayan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val YENIDEN_MS = 5 * 60_000L
     private const val BOYUT = 220
 
     fun hazir(url: String): Sonuc? = bellek.get(url)
 
     fun iste(ctx: Context, url: String, cb: (Sonuc?) -> Unit) {
-        if (url.isBlank() || url in olmayan) { cb(null); return }
+        if (url.isBlank() || android.os.SystemClock.elapsedRealtime() < (olmayan[url] ?: 0L)) { cb(null); return }
         bellek.get(url)?.let { cb(it); return }
         val uyg = ctx.applicationContext
         havuz.execute {
             val s = runCatching { getir(uyg, url) }.getOrNull()
-            if (s != null) bellek.put(url, s) else synchronized(olmayan) { olmayan += url }
+            if (s != null) { bellek.put(url, s); olmayan.remove(url) }
+            else olmayan[url] = android.os.SystemClock.elapsedRealtime() + YENIDEN_MS
             Ag.anada { cb(s) }
         }
     }

@@ -16,8 +16,20 @@ if (-not (Test-Path $adb)) {
 $ip = (Read-Host "TV'nin IP adresi").Trim()
 & $adb connect "$($ip):5555"
 Start-Sleep 2
+if ((& $adb get-state 2>&1 | Out-String).Trim() -ne "device") {
+    Write-Host "TV'ye bağlanılamadı, hiçbir şey kaldırılmadı. IP adresini ve USB hata ayıklama iznini kontrol et." -ForegroundColor Red
+    Read-Host "Kapatmak için Enter"
+    exit 1
+}
 & $adb shell settings put secure screensaver_components com.google.android.apps.tv.dreamx/.service.Backdrop
-& $adb uninstall com.berkos.tv
+$sonuc = & $adb uninstall com.berkos.tv 2>&1 | Out-String
+if ((& $adb shell pm list packages com.demir.radyo 2>&1 | Out-String) -match "package:com\.demir\.radyo") {
+    & $adb uninstall com.demir.radyo
+}
 & $adb disconnect *> $null
-Write-Host "BerkOS kaldırıldı, Google TV eski hâline döndü." -ForegroundColor Green
+if ($sonuc -match "Success") {
+    Write-Host "BerkOS kaldırıldı, Google TV eski hâline döndü." -ForegroundColor Green
+} else {
+    Write-Host "BerkOS kaldırılamadı: $($sonuc.Trim())" -ForegroundColor Red
+}
 Read-Host "Kapatmak için Enter"

@@ -103,7 +103,7 @@ class HareketliSergiActivity : Activity() {
                 start()
                 perde.animate().alpha(0f).setDuration(900).start()
             }
-            setOnErrorListener { _, _, _ -> ad.text = "Bu sahne açılamadı (internet?)"; ad.alpha = 1f; true }
+            setOnErrorListener { _, _, _ -> acilamadi(); true }
         }
         kok.addView(video, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         perde = View(this).apply { setBackgroundColor(0xFF000000.toInt()) }
@@ -157,6 +157,16 @@ class HareketliSergiActivity : Activity() {
         ad.alpha = 1f
         ana.removeCallbacks(adSonu)
         ana.postDelayed(adSonu, 4_000)
+    }
+
+    /** İnen dosya bozuksa silinip bir kez internetten denenir; o da olmazsa yazı ekranda kalır. */
+    private fun acilamadi() {
+        val f = sahneler.getOrNull(sira)?.let { Sahneler.dosya(this, it) }
+        if (f != null && f.exists() && f.delete()) { oynat(); return }
+        ana.removeCallbacks(adSonu)
+        ad.animate().cancel()
+        ad.text = "Bu sahne açılamadı (internet?)"
+        ad.alpha = 1f
     }
 
     private fun sesBaslat(s: Sahne) {

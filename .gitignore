@@ -6,3 +6,7 @@ salon.jks
 imza.properties
 dist/
 kurulum/platform-tools/
+.kotlin/
+*.jks
+# Yayınlanmayan yerel çeşit.
+app/src/aile/

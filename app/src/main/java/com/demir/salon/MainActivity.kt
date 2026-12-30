@@ -125,7 +125,10 @@ class MainActivity : Activity() {
         override fun onReceive(c: Context, i: Intent) = dakikalik()
     }
     private val paketAlici = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { uygulamalariYukle(); radyoKur() }
+        override fun onReceive(c: Context, i: Intent) {
+            Oneriler.uygulamalarDegisti(); Kart.afisleriUnut()
+            uygulamalariYukle(); radyoKur()
+        }
     }
 
     /** İnternet gidip gelince köşedeki "bağlantı yok" yazısı. */
@@ -387,6 +390,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         tasimaBitir()
+        duvarOnizlemeIptal()
         while (katmanYigini.isNotEmpty()) katmanKapat(odakGeriVer = false)
         seritIlk = 0
         dockKaydirma.scrollTo(0, 0)
@@ -399,8 +403,7 @@ class MainActivity : Activity() {
         // Ana ekrandan geri gidilecek bir yer yok: açık katmanı kapat; satırlardaysan dock'a, dock'taysan sakin hâle dön.
         when {
             katmanYigini.isNotEmpty() -> {
-                duvarOnizleme?.let { ana.removeCallbacks(it) }
-                duvarSecimGeri?.let { duvarSecimGeri = null; duvarSiraGoster(it) }
+                duvarOnizlemeIptal()
                 katmanKapat()
             }
             currentFocus?.let { raflar.icinde(it) } == true -> dock.getChildAt(0)?.requestFocus()
@@ -890,6 +893,13 @@ class MainActivity : Activity() {
         })
     }
 
+    /** Seçmeden çıkıldı (Geri ya da Ev tuşu): önizlenen değil, eski duvar kalsın. */
+    private fun duvarOnizlemeIptal() {
+        duvarOnizleme?.let { ana.removeCallbacks(it) }
+        duvarOnizleme = null
+        duvarSecimGeri?.let { duvarSecimGeri = null; duvarSiraGoster(it) }
+    }
+
     private fun duvarSiraGoster(i: Int) {
         if (Salon.ayarlar(this).getInt("duvar_sira", 0) == i) return
         Salon.ayarlar(this).edit().putInt("duvar_sira", i).apply()
@@ -1197,8 +1207,7 @@ class MainActivity : Activity() {
         genis = true
         isik.gizle()
         // Satırlar açıkken sakin ekranın görünmeyen maç kartları odak almasın (yoksa odak kaybolup kazara maç sayfası açılıyordu).
-        solUst.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        (sagUst as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        odakKilidi()
         // Gruplar animasyon boyunca tek GPU katmanı olarak oynar: her karede saydamlık için ekran dışında yeniden çizilmesin.
         for (v in listOf(solUst, sagUst, temizleKutu)) v.animate().alpha(0f).translationY(-dp(26).toFloat()).setDuration(300).withLayer().start()
         temizleDugme.isFocusable = false
@@ -1220,8 +1229,8 @@ class MainActivity : Activity() {
         if (!genis) return
         genis = false
         sonDaralma = SystemClock.uptimeMillis()
-        solUst.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        (sagUst as ViewGroup).descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        // Satırlarda açılıp kapanan bir menü sağ üst köşeyi kilitli bırakıyordu, yukarı gidilemiyordu.
+        odakKilidi()
         for (v in listOf(solUst, sagUst)) v.animate().alpha(1f).translationY(0f).setDuration(360).withLayer().withEndAction { camYeriniTazele(0) }.start()
         temizleKutu.animate().alpha(1f).translationY(0f).setDuration(360).withLayer().start()
         temizleDugme.isFocusable = true
@@ -1857,7 +1866,7 @@ class MainActivity : Activity() {
             if (packageManager.resolveActivity(niyet, 0) != null) {
                 startActivity(niyet)
                 EvTusuServisi.calisan?.koseYazisi("Google TV modu",
-                    "BİR UYGULAMA AÇINCA YA DA 10 DK SONRA EV TUŞU YİNE SEYİR'İ AÇAR", 12_000)
+                    "BİR UYGULAMA AÇINCA YA DA 10 DK SONRA EV TUŞU YİNE BERKOS'U AÇAR", 12_000)
                 return
             }
         }

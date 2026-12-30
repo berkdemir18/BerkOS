@@ -28,6 +28,8 @@ android {
     // genel: herkese açık BerkOS. Sürüme özel parçalar src/<çeşit>/java/.../Ek.kt içinde.
     flavorDimensions += "surum"
     productFlavors {
+        // Sadece kaynağı bilgisayarda olan özel çeşit; depoyu indirende klasör yok, çeşit de çıkmaz.
+        if (file("src/aile").exists()) create("aile") { dimension = "surum" }
         create("genel") {
             dimension = "surum"
             applicationId = "com.berkos.tv"

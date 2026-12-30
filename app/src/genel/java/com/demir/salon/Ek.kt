@@ -7,6 +7,7 @@ import org.json.JSONArray
 object Ek {
     val VARSAYILAN_KONUM: Konum? = null
     const val SERGI_YAZISI = "Tablolar ve uzay fotoğrafları sırayla gelir. Saat ve hava köşede yazar."
+    val AYRI_SATIRLI: Set<String> = emptySet()
     val EKRANDAN_OKUNAN: Set<String> = emptySet()
 
     fun koleksiyon(ctx: Context): JSONArray = JSONArray()
@@ -14,6 +15,8 @@ object Ek {
     fun raflar(ctx: Context, yuklu: Set<String>, sadeceOnbellek: Boolean): List<Raf> = emptyList()
 
     fun siraDuzelt(sira: MutableList<String>) {}
+
+    fun detayAc(ctx: Context, x: Izlenen): Boolean = false
 
     fun pencereOlayi(s: EvTusuServisi, paket: String): Boolean = false
 }

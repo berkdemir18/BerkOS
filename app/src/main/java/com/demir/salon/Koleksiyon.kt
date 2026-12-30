@@ -91,7 +91,12 @@ object Koleksiyon {
         ac().use { BitmapFactory.decodeStream(it, null, sinir) }
         var ornek = 1
         while (max(sinir.outWidth, sinir.outHeight) / (ornek * 2) >= enFazla) ornek *= 2
-        ac().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = ornek }) }
+        val ham = ac().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = ornek }) }!!
+        // inSampleSize sadece 2'nin katlarıyla küçültür: 6000 px tablo 3000 px açılıyordu (bellekte 2-4 kat fazla).
+        val uzun = max(ham.width, ham.height)
+        if (uzun <= enFazla * 1.1f) ham
+        else Bitmap.createScaledBitmap(ham, max(1, ham.width * enFazla / uzun), max(1, ham.height * enFazla / uzun), true)
+            .also { if (it !== ham) ham.recycle() }
     }.getOrNull()
 
     /** Arka planda birkaç yeni eser indirir; 6 saatte bir, en fazla 60 tane biriktirir. */
@@ -119,7 +124,7 @@ object Koleksiyon {
                         .put("ad", a.getString("ad")).put("sanatci", a.getString("sanatci"))
                         .put("yil", a.getString("yil")).put("tur", a.getString("tur"))
                         .put("w", o.outWidth).put("h", o.outHeight))
-                    File(klasor(uygulama), "kunye.json").writeText(k.toString())
+                    File(klasor(uygulama), "kunye.json").guvenliYaz(k.toString())
                 }
                 p.edit().putLong("uzak_son", System.currentTimeMillis()).apply()
             } finally {

@@ -32,8 +32,11 @@ object HavaDurumu {
         onbellek?.let { j -> runCatching { coz(j) }.getOrNull()?.let(cb) }
         if (onbellek != null && System.currentTimeMillis() - p.getLong("hava_zaman", 0) < TAZE_MS) return
         Ag.arkada {
-            val j = Ag.metin(adres(Salon.konum(ctx)))
+            val k = Salon.konum(ctx)
+            val j = Ag.metin(adres(k))
             val h = coz(j)
+            // Cevap gelene kadar şehir değiştiyse bu eski şehrin havası: gösterme, saklama.
+            if (Salon.konum(ctx) != k) return@arkada
             p.edit().putString("hava_json", j).putLong("hava_zaman", System.currentTimeMillis()).apply()
             Ag.anada { cb(h) }
         }

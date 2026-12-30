@@ -60,6 +60,8 @@ object Resim {
         } else File(kaynak)
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(dosya.path, o)
+        // Resim yerine hata sayfası inmişse saklama: silinsin ki bir dahakine yeniden insin.
+        if (o.outWidth <= 0) { if (kaynak.startsWith("http")) dosya.delete(); return null }
         var orn = 1
         while (o.outWidth / (orn * 2) >= genislik) orn *= 2
         // Doğrudan GPU belleğine çöz: kart ekrana ilk geldiğinde o karede resim yüklenip takılma yapmasın.
@@ -207,6 +209,9 @@ class Kart(ctx: Context, val oge: Oge, val g: Int, val y: Int) : FrameLayout(ctx
     companion object {
         /** Uygulama afişleri: her kartta paket yöneticisine sormak dönüşte ana iş parçacığını kilitliyordu. */
         private val afislar = HashMap<String, Drawable.ConstantState?>()
+
+        /** Uygulama kuruldu, güncellendi ya da kalktı: afişler yeniden sorulsun. */
+        fun afisleriUnut() = afislar.clear()
 
         fun afis(ctx: Context, paket: String): Drawable? {
             val s = afislar.getOrPut(paket) {

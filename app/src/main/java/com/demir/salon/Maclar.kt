@@ -34,6 +34,8 @@ object Maclar {
         "Beşiktaş" to 1895, "Galatasaray" to 432, "Fenerbahçe" to 436,
     )
     private const val SURE_MS = 60 * 60_000L
+    /** Bir takımın servisi cevap vermediyse bu kadar sonra yeniden dene. */
+    private const val HATA_MS = 5 * 60_000L
     private const val SONUC_SAAT = 18
 
     /** ESPN İngilizce yazıyor; tabelada Türkçesi dursun. */
@@ -63,15 +65,24 @@ object Maclar {
         if (f.exists() && System.currentTimeMillis() - f.lastModified() < sure) return
         Ag.arkada {
             val a = JSONArray()
+            var hata = 0
             for ((ad, id) in TAKIMLAR) {
-                runCatching { siradaki(ad, id) }.getOrNull()?.let { a.put(it) }
+                runCatching { siradaki(ad, id) }
+                    .onSuccess { m -> m?.let { a.put(it) } }
+                    // Sadece bu takımın isteği düştü: maçı ekrandan kaybolmasın, eldeki kalsın.
+                    .onFailure { hata++; eskiKayit(f, ad)?.let { a.put(it) } }
             }
-            if (a.length() > 0) {
-                f.writeText(a.toString())
-                oku(f)?.let { Ag.anada { cb(it) } }
-            }
+            if (hata == TAKIMLAR.size) return@arkada
+            f.guvenliYaz(a.toString())
+            if (hata > 0) f.setLastModified(System.currentTimeMillis() - sure + minOf(sure, HATA_MS))
+            oku(f)?.let { Ag.anada { cb(it) } }
         }
     }
+
+    private fun eskiKayit(f: java.io.File, takim: String): JSONObject? = runCatching {
+        val a = JSONArray(f.readText())
+        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("takim") == takim }
+    }.getOrNull()
 
     /** Takımın şu an oynanmamış ilk maçı (maç bitince detay sayfasında "sıradaki maç"). */
     fun sonraki(takim: String): Mac? {
@@ -105,13 +116,17 @@ object Maclar {
         val d = JSONObject(Ag.metin("https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/$id/schedule"))
         val olaylar = d.optJSONArray("events") ?: return null
         val e = (0 until olaylar.length()).map { olaylar.getJSONObject(it) }
-            .filter { durum(it) == "post" }.maxByOrNull { zaman(it) } ?: return null
+            .filter { durum(it) == "post" && oynandi(it) }.maxByOrNull { zaman(it) } ?: return null
         if (zaman(e).plusSeconds((2 + SONUC_SAAT) * 3600L).isBefore(Instant.now())) return null
         return macJson(ad, e)
     }
 
     private fun durum(e: JSONObject) = e.getJSONArray("competitions").getJSONObject(0)
         .optJSONObject("status")?.optJSONObject("type")?.optString("state") ?: "pre"
+
+    /** Ertelenen ya da iptal edilen maç "post" görünebilir ama oynanmamıştır: 0-0 bitmiş gibi yazılmasın. */
+    private fun oynandi(e: JSONObject) = e.getJSONArray("competitions").getJSONObject(0)
+        .optJSONObject("status")?.optJSONObject("type")?.optBoolean("completed", true) ?: true
 
     private fun zaman(e: JSONObject): Instant = Instant.parse(e.getString("date").let { if (it.length == 17) it.dropLast(1) + ":00Z" else it })
 

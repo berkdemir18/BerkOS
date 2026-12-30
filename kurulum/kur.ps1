@@ -15,7 +15,15 @@ if (-not (Test-Path $adb)) {
         Remove-Item $zip
     }
 }
-$apk = Join-Path $burasi "BerkOS.apk"
+$apkDizin = $burasi
+$apk = Join-Path $apkDizin "BerkOS.apk"
+if (-not (Test-Path $apk)) {
+    $yedekDizin = Join-Path (Split-Path -Parent $burasi) "kolay-kurulum"
+    if (Test-Path (Join-Path $yedekDizin "BerkOS.apk")) {
+        $apkDizin = $yedekDizin
+        $apk = Join-Path $apkDizin "BerkOS.apk"
+    }
+}
 $paket = "com.berkos.tv"
 # Sınıfların paketi; genel sürümde uygulama kimliği (com.berkos.tv) farklı ama sınıflar aynı yerde.
 $sinif = "com.demir.salon"
@@ -54,11 +62,16 @@ if ($durum -ne "device") {
 Tamam "Bağlandı: $(& $adb shell getprop ro.product.model)"
 
 Baslik "2/5  BerkOS yükleniyor"
+if (-not (Test-Path $apk)) {
+    Hata "BerkOS.apk bulunamadı ($apk)."
+    Read-Host "   Kapatmak için Enter"
+    exit 1
+}
 $y = & $adb install -r $apk 2>&1 | Out-String
 if ($y -match "Success") { Tamam "Yüklendi" } else { Hata $y.Trim(); Read-Host "   Kapatmak için Enter"; exit 1 }
 
 # Klasörde Radyo APK'sı da varsa (herkese açık pakette BerkOS-Radyo.apk) onu da kur; ana ekrandaki eski radyo onu çalar.
-$radyo = Get-ChildItem $burasi -Filter "*Radyo*.apk" | Select-Object -First 1
+$radyo = Get-ChildItem $apkDizin -Filter "*Radyo*.apk" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($radyo) {
     Baslik "+    Radyo yükleniyor"
     $r = & $adb install -r $radyo.FullName 2>&1 | Out-String

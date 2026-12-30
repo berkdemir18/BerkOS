@@ -55,6 +55,30 @@ class RadyoServisi : MediaSessionService() {
     }
 
     private val uykuGorevi = Runnable { uykuBitti() }
+    private var uykuKismaAdim = 0
+    private val uykuKismaGorevi = object : Runnable {
+        override fun run() {
+            val adim = 40
+            uykuKismaAdim++
+            oynatici.volume = (1f - uykuKismaAdim / adim.toFloat()).coerceAtLeast(0f)
+            if (uykuKismaAdim >= adim) {
+                uykuKismaAdim = 0
+                oynatici.pause()
+                oynatici.volume = 1f
+                Radyo.uykuBitti()
+            } else {
+                ana.postDelayed(this, 200L)
+            }
+        }
+    }
+
+    private fun uykuKismayiIptalEt() {
+        ana.removeCallbacks(uykuKismaGorevi)
+        if (uykuKismaAdim > 0) {
+            uykuKismaAdim = 0
+            oynatici.volume = 1f
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -135,6 +159,7 @@ class RadyoServisi : MediaSessionService() {
     // ---------------------------------------------------------------- denetim (Radyo nesnesinden)
 
     fun cal(ist: Istasyon) {
+        uykuKismayiIptalEt()
         istasyon = ist
         adresSira = 0
         deneme = 0
@@ -147,17 +172,16 @@ class RadyoServisi : MediaSessionService() {
 
     fun uyku(bitis: Long) {
         ana.removeCallbacks(uykuGorevi)
+        uykuKismayiIptalEt()
         oynatici.volume = 1f
         if (bitis > 0) ana.postAtTime(uykuGorevi, SystemClock.uptimeMillis() + (bitis - System.currentTimeMillis()))
     }
 
     /** Uyku süresi doldu: ses 8 saniyede kısılıp durur. */
     private fun uykuBitti() {
-        val adim = 40
-        for (i in 1..adim) ana.postDelayed({
-            oynatici.volume = 1f - i / adim.toFloat()
-            if (i == adim) { oynatici.pause(); oynatici.volume = 1f; Radyo.uykuBitti() }
-        }, i * 200L)
+        uykuKismayiIptalEt()
+        uykuKismaAdim = 0
+        ana.postDelayed(uykuKismaGorevi, 200L)
     }
 
     private var duraklamaZamani = 0L
@@ -165,12 +189,14 @@ class RadyoServisi : MediaSessionService() {
     fun duraklat() = oynatici.pause()
 
     fun devam() {
+        uykuKismayiIptalEt()
         if (istasyon == null) return
         if (oynatici.playbackState == Player.STATE_IDLE) yukle() else oynatici.play()
     }
 
     fun kapat() {
         ana.removeCallbacks(uykuGorevi)
+        uykuKismayiIptalEt()
         istasyon = null
         oynatici.stop()
         oynatici.clearMediaItems()
@@ -212,7 +238,11 @@ class RadyoServisi : MediaSessionService() {
         override fun onMediaItemTransition(o: MediaItem?, neden: Int) {
             // Dışarıdan başka radyo seçildi (Google TV): hangi radyoda olduğumuzu güncelle.
             val id = o?.mediaId ?: return
-            if (id != istasyon?.id) { istasyon = Radyolar.bul(this@RadyoServisi, id); adresSira = 0; deneme = 0; onarildi = false }
+            if (id != istasyon?.id) { 
+                uykuKismayiIptalEt(); istasyon = Radyolar.bul(this@RadyoServisi, id); adresSira = 0; deneme = 0; onarildi = false
+                // Önceki radyonun şarkısı yeni radyonun altında kalmasın.
+                sarki = ""; Radyo.sarkiDegisti("")
+            }
         }
 
         /**
@@ -228,6 +258,8 @@ class RadyoServisi : MediaSessionService() {
         }
 
         override fun onEvents(p: Player, e: Player.Events) {
+            // onPlayerError'dan hemen sonra da çağrılıyor: orada yazılan "bağlanıyor" / "yayın yok" silinmesin.
+            if (p.playerError != null && p.playWhenReady) return
             val yukleniyor = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady
             if (p.isPlaying) deneme = 0
             Radyo.durumDegisti(istasyon, caliyor = p.isPlaying, yukleniyor = yukleniyor, hata = null,
@@ -254,12 +286,16 @@ class RadyoServisi : MediaSessionService() {
             val toplam = ist.adresler.size
             // HLS'te canlı pencerenin gerisinde kaldık: aynı adresi baştan aç.
             if (h.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                ana.postDelayed({ oynatici.seekToDefaultPosition(); oynatici.prepare(); oynatici.play() }, 300); return
+                ana.postDelayed({
+                    if (istasyon === ist && oynatici.playWhenReady) { oynatici.seekToDefaultPosition(); oynatici.prepare() }
+                }, 300)
+                return
             }
             if (deneme <= toplam * 2) {
                 adresSira = (adresSira + 1) % toplam
                 Radyo.durumDegisti(ist, caliyor = false, yukleniyor = true, hata = null)
-                ana.postDelayed({ if (istasyon === ist) yukle() }, if (deneme <= toplam) 400L else 2_500L)
+                // Bu arada durdurulduysa ya da TV kapandıysa (playWhenReady düşer) kendi kendine çalmaya başlamasın.
+                ana.postDelayed({ if (istasyon === ist && oynatici.playWhenReady) yukle() }, if (deneme <= toplam) 400L else 2_500L)
                 return
             }
             if (!onarildi) {
@@ -269,7 +305,7 @@ class RadyoServisi : MediaSessionService() {
                     val yeni = Radyolar.onar(this@RadyoServisi, ist)
                     Ag.anada {
                         if (istasyon !== ist) return@anada
-                        if (yeni != null) { istasyon = yeni; adresSira = 0; deneme = 0; yukle() }
+                        if (yeni != null) { istasyon = yeni; adresSira = 0; deneme = 0; if (oynatici.playWhenReady) yukle() }
                         else Radyo.durumDegisti(ist, false, false, "Bu radyo şu an yayın yapmıyor")
                     }
                 }

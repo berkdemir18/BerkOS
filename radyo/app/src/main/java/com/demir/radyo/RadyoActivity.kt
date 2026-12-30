@@ -379,7 +379,12 @@ class RadyoActivity : Activity() {
         val oldu = Radyolar.favoriDegistir(this, ist.id)
         bildir(if (oldu) "${ist.ad} favorilere eklendi" else "${ist.ad} favorilerden çıkarıldı")
         ((kategoriSatirlari["favori"]?.tag as? Pair<*, *>)?.second as? TextView)?.text = Radyolar.favoriler(this).size.toString()
-        if (kategori == "favori") kategoriSec("favori", odakla = false)
+        if (kategori == "favori") {
+            // Liste baştan kuruluyor: seçili kutu silindiyse odak yerine gelene geçsin, başa atlamasın.
+            val sira = (currentFocus as? IstasyonKutusu)?.let { izgara.indexOfChild(it) } ?: -1
+            kategoriSec("favori", odakla = false)
+            if (sira >= 0) (izgara.getChildAt(sira.coerceAtMost(izgara.childCount - 1)) ?: kategoriSatirlari["favori"])?.requestFocus()
+        }
         else for (i in 0 until izgara.childCount) (izgara.getChildAt(i) as IstasyonKutusu).let { if (it.istasyon?.id == ist.id) it.favori = oldu }
         guncelle()
     }

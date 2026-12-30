@@ -30,7 +30,7 @@ class Oge(
 
 /** [anahtar]: satırın kalıcı adı ("devam", "youtube", platform kodu); sıralama ve gizleme bununla. */
 class Raf(val baslik: String, val ogeler: List<Oge>, val poster: Boolean, val paket: String? = null, var anahtar: String = "") {
-    val imza get() = baslik + ogeler.joinToString { it.kimlik + it.ilerleme.toInt() }
+    val imza get() = baslik + ogeler.joinToString { "${it.kimlik}|${it.alt}|${(it.ilerleme * 100).toInt()}" }
 }
 
 /** [ulke]: kataloğun alınacağı ülke (Apple TV+ Türkiye kataloğunda yok, ABD'ninkinden Türkçe adlarla gelir). */
@@ -58,13 +58,16 @@ object Oneriler {
     )
     private const val YT_SURE_MS = 3 * 60 * 60_000L
     private const val PLATFORM_SURE_MS = 20 * 60 * 60_000L
+    /** Aranıp bulunamayan başlık/kanal/video bu kadar sonra yeniden aranır. */
+    private const val YOK_SURE_MS = 3 * 24 * 60 * 60_000L
 
     /** Bütün satırlar, kullanıcının dizdiği sırayla (gizlenenler dahil; çizerken [gizli] olanlar atlanır). */
     fun raflar(ctx: Context, yuklu: Set<String>, sadeceOnbellek: Boolean): List<Raf> {
         val r = mutableListOf<Raf>()
-        devamEt(ctx, sadeceOnbellek).takeIf { it.ogeler.isNotEmpty() }?.let { r += it.also { s -> s.anahtar = "devam" } }
+        // Satırlar birbirini düşürmesin: biri patlarsa ötekiler yine çıksın.
+        runCatching { devamEt(ctx, sadeceOnbellek) }.getOrNull()?.takeIf { it.ogeler.isNotEmpty() }?.let { r += it.also { s -> s.anahtar = "devam" } }
         if (Izlenen.YOUTUBE in yuklu) runCatching { youtube(ctx, sadeceOnbellek) }.getOrNull()?.takeIf { it.ogeler.isNotEmpty() }?.let { r += it.also { s -> s.anahtar = "youtube" } }
-        r += Ek.raflar(ctx, yuklu, sadeceOnbellek)
+        r += runCatching { Ek.raflar(ctx, yuklu, sadeceOnbellek) }.getOrDefault(emptyList())
         for (p in PLATFORMLAR) {
             if (p.paket !in yuklu) continue
             runCatching { platform(ctx, p, sadeceOnbellek) }.getOrNull()?.takeIf { it.ogeler.isNotEmpty() }?.let { r += it.also { s -> s.anahtar = p.kod } }
@@ -107,7 +110,7 @@ object Oneriler {
 
     private fun devamEt(ctx: Context, sadeceOnbellek: Boolean): Raf {
         val (gtv, gtvZaman) = GoogleTv.kartlar(ctx)
-        val kendi = Izlenenler.devamEt(ctx).take(20)
+        val kendi = Izlenenler.devamEt(ctx).filter { it.paket !in Ek.AYRI_SATIRLI }.take(20)
         val gtvPaketleri = gtv.mapNotNull { paketBul(ctx, it.uygulama) }.toSet()
         // Google TV'nin kartıyla aynı şeyse bizim kaydımız geçer: onda kaldığı dakika var.
         val eslesen = HashMap<Int, Izlenen>()
@@ -124,7 +127,10 @@ object Oneriler {
         val ogeler = mutableListOf<Oge>()
         // Google TV satırı okunduktan sonra izlenenler başa.
         kalan.filter { it.son > gtvZaman }.forEach { ogeler += kendiOge(ctx, it) }
-        gtv.forEachIndexed { i, k -> ogeler += eslesen[i]?.let { kendiOge(ctx, it) } ?: gtvOge(ctx, k, sadeceOnbellek) ?: return@forEachIndexed }
+        gtv.forEachIndexed { i, k ->
+            if (paketBul(ctx, k.uygulama) in Ek.AYRI_SATIRLI) return@forEachIndexed
+            ogeler += eslesen[i]?.let { kendiOge(ctx, it) } ?: gtvOge(ctx, k, sadeceOnbellek) ?: return@forEachIndexed
+        }
         kalan.filter { it.son <= gtvZaman }.forEach { ogeler += kendiOge(ctx, it) }
         return Raf("İzlemeye devam et", ogeler.distinctBy { it.tekil ?: it.kimlik }.take(16), poster = false)
     }
@@ -154,6 +160,26 @@ object Oneriler {
             .also { adOnbellek = it }
     }
 
+    /** Uygulama kuruldu ya da kalktı: ad → paket listesi yeniden çıkarılsın. */
+    fun uygulamalarDegisti() { adOnbellek = null }
+
+    /**
+     * YouTube'da aranıp bulunan kimlik (video ya da kanal), [anahtar] ile saklanır. İnternet hatası saklanmaz;
+     * gerçekten bulunamayan boş saklanır ve [YOK_SURE_MS] sonra yeniden aranır.
+     */
+    private fun kimlikBul(ctx: Context, anahtar: String, sadeceOnbellek: Boolean, ara: () -> String?): String? {
+        val p = Salon.ayarlar(ctx)
+        val eski = p.getString(anahtar, null)
+        if (sadeceOnbellek || !eski.isNullOrBlank()) return eski
+        val zamanAnahtari = "yok_$anahtar"
+        if (eski != null && System.currentTimeMillis() - p.getLong(zamanAnahtari, 0) < YOK_SURE_MS) return eski
+        val id = runCatching(ara).getOrElse { return eski }
+        val e = p.edit().putString(anahtar, id.orEmpty())
+        if (id == null) e.putLong(zamanAnahtari, System.currentTimeMillis()) else e.remove(zamanAnahtari)
+        e.apply()
+        return id.orEmpty()
+    }
+
     private fun gtvOge(ctx: Context, k: GtvKart, sadeceOnbellek: Boolean): Oge? {
         val paket = paketBul(ctx, k.uygulama) ?: return null
         val sil = listOf<Pair<String, (Context) -> Unit>>("Bu kartı gizle" to { c ->
@@ -162,13 +188,7 @@ object Oneriler {
         })
         if (k.baslik in Salon.ayarlar(ctx).getStringSet("gtv_gizli", emptySet())!!) return null
         if (paket == Izlenen.YOUTUBE) {
-            val p = Salon.ayarlar(ctx)
-            val anahtar = "gtvyt_${k.baslik}"
-            var id = p.getString(anahtar, null)
-            if (id == null && !sadeceOnbellek) {
-                id = runCatching { videoBul("${k.baslik} ${k.ayrinti}") }.getOrNull() ?: ""
-                p.edit().putString(anahtar, id).apply()
-            }
+            val id = kimlikBul(ctx, "gtvyt_${k.baslik}", sadeceOnbellek) { videoBul("${k.baslik} ${k.ayrinti}") }
             return Oge(
                 baslik = k.baslik, alt = "${k.ayrinti} · YouTube",
                 resim = id?.ifBlank { null }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
@@ -226,29 +246,38 @@ object Oneriler {
         val f = File(ctx.filesDir, "jw_ara.json")
         val anahtar = "${kod.orEmpty()}|$ad"
         val hepsi = synchronized(this) { runCatching { JSONObject(f.readText()) }.getOrDefault(JSONObject()) }
-        hepsi.optJSONObject(anahtar)?.let { return it.takeIf { o -> o.has("id") } }
-        if (!getirilsin) return null
+        val kayit = hepsi.optJSONObject(anahtar)
+        val eski = kayit?.takeIf { it.has("id") }
+        if (!getirilsin) return eski
+        // Eski kayıtlarda TMDB kimliği yok, bir kez tazelenir; bulunamayanlar arada bir yeniden aranır.
+        if (eski != null && eski.has("tmdb")) return eski
+        if (kayit != null && eski == null && System.currentTimeMillis() - kayit.optLong("zaman") < YOK_SURE_MS) return null
         val filtre = JSONObject().put("searchQuery", ad)
         if (kod != null) filtre.put("packages", JSONArray().put(kod))
         val ulke = PLATFORMLAR.firstOrNull { it.kod == kod }?.ulke ?: "TR"
         val sorgu = "query P(\$c:Country!,\$u:Country!,\$l:Language!,\$f:TitleFilter){popularTitles(country:\$u,first:1,filter:\$f){edges{node{$ICERIK}}}}"
-        val y = runCatching { jw(sorgu, filtre, ulke) }.getOrNull() ?: return null
-        var bulunan = JSONObject()
-        val e = y.getJSONObject("popularTitles").getJSONArray("edges")
-        if (e.length() > 0) {
-            val n = e.getJSONObject(0).getJSONObject("node")
+        // Ağ hatası ya da bozuk cevap: eldekiyle devam, "yok" diye de saklama.
+        val dugum = runCatching {
+            val e = jw(sorgu, filtre, ulke).getJSONObject("popularTitles").getJSONArray("edges")
+            if (e.length() > 0) e.getJSONObject(0).getJSONObject("node").also { it.getJSONObject("content") } else null
+        }.getOrElse { return eski }
+        var bulunan = eski?.put("tmdb", "") ?: JSONObject().put("zaman", System.currentTimeMillis())
+        if (dugum != null) {
+            val n = dugum
             val c = n.getJSONObject("content")
             val turler = JSONArray()
             c.optJSONArray("genres")?.let { g -> for (j in 0 until g.length()) turler.put(g.getJSONObject(j).optString("shortName")) }
-            val arka = c.optJSONArray("backdrops")?.optJSONObject(0)?.optString("backdropUrl")?.ifBlank { null }?.let { resimAdresi(it, "s640") }
-            val poster = c.optString("posterUrl").ifBlank { null }?.let { resimAdresi(it, "s332") }
-            bulunan = JSONObject().put("id", n.optString("id")).put("turler", turler).put("ad", c.optString("title"))
+            val arka = c.optJSONArray("backdrops")?.optJSONObject(0)?.yazi("backdropUrl")?.ifBlank { null }?.let { resimAdresi(it, "s640") }
+            val poster = c.yazi("posterUrl").ifBlank { null }?.let { resimAdresi(it, "s332") }
+            val tmdb = c.optJSONObject("externalIds")?.yazi("tmdbId").orEmpty()
+            bulunan = JSONObject().put("id", n.optString("id")).put("tur", n.optString("objectType")).put("tmdb", tmdb)
+                .put("turler", turler).put("ad", c.yazi("title"))
                 .put("url", kod?.let { teklif(n, it) } ?: "").put("arka", arka ?: "").put("poster", poster ?: "")
         }
         synchronized(this) {
             val guncel = runCatching { JSONObject(f.readText()) }.getOrDefault(JSONObject())
             guncel.put(anahtar, bulunan)
-            f.writeText(guncel.toString())
+            f.guvenliYaz(guncel.toString())
         }
         return bulunan.takeIf { it.has("id") }
     }
@@ -271,6 +300,7 @@ object Oneriler {
             }
             return
         }
+        if (Ek.detayAc(ctx, x)) return
         val url = eslesme(ctx, x)?.optString("url")?.ifBlank { null }
         if (url != null && linkAc(ctx, url, x.paket)) return
         uygulamaAc(ctx, x.paket)
@@ -290,12 +320,7 @@ object Oneriler {
             .map { it.key }.take(14)
         val kimlikler = LinkedHashSet<String>(abone)
         for (ad in kanalAdlari) {
-            val anahtar = "ytk_$ad"
-            var id = p.getString(anahtar, null)
-            if (id == null && !sadeceOnbellek) {
-                id = runCatching { kanalBul(ad) }.getOrNull() ?: ""
-                p.edit().putString(anahtar, id).apply()
-            }
+            val id = kimlikBul(ctx, "ytk_$ad", sadeceOnbellek) { kanalBul(ad) }
             if (!id.isNullOrBlank()) kimlikler += id
         }
         p.getString("yt_ek", "")!!.split(',').filter { it.startsWith("UC") }.forEach { kimlikler += it }
@@ -384,15 +409,15 @@ object Oneriler {
         }.toList()
     }
 
-    internal fun xmlCoz(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-        .replace("&lt;", "<").replace("&gt;", ">")
+    internal fun xmlCoz(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
     private fun akis(ctx: Context, kanal: String, sadeceOnbellek: Boolean): String? {
         val f = File(File(ctx.filesDir, "yt").apply { mkdirs() }, "$kanal.xml")
         if (f.exists() && (sadeceOnbellek || System.currentTimeMillis() - f.lastModified() < YT_SURE_MS)) return f.readText()
         if (sadeceOnbellek) return null
         return runCatching {
-            Ag.metin("https://www.youtube.com/feeds/videos.xml?channel_id=$kanal").also { f.writeText(it) }
+            Ag.metin("https://www.youtube.com/feeds/videos.xml?channel_id=$kanal").also { f.guvenliYaz(it) }
         }.getOrElse { if (f.exists()) f.readText() else null }
     }
 
@@ -443,7 +468,7 @@ object Oneriler {
 
     private const val JW = "https://apis.justwatch.com/graphql"
     private const val ICERIK = "id objectType content(country:\$c,language:\$l){title posterUrl originalReleaseYear " +
-        "genres{shortName} backdrops{backdropUrl}} offers(country:\$u,platform:WEB){standardWebURL package{shortName}}"
+        "externalIds{tmdbId} genres{shortName} backdrops{backdropUrl}} offers(country:\$u,platform:WEB){standardWebURL package{shortName}}"
 
     private fun platform(ctx: Context, p: Platform, sadeceOnbellek: Boolean): Raf {
         val f = File(ctx.filesDir, "raf_${p.kod}.json")
@@ -452,9 +477,10 @@ object Oneriler {
         var veri = runCatching { JSONObject(f.readText()) }.getOrNull()
         val bayat = veri == null || System.currentTimeMillis() - veri.optLong("zaman") > PLATFORM_SURE_MS || veri.optString("imza") != imza
         if (bayat && !sadeceOnbellek) {
-            runCatching { platformGetir(ctx, p, izlenen) }.getOrNull()?.let {
+            // Boş liste geldiyse eldeki dolu olanın üstüne yazma.
+            runCatching { platformGetir(ctx, p, izlenen) }.getOrNull()?.takeIf { it.getJSONArray("ogeler").length() > 0 }?.let {
                 veri = it.put("zaman", System.currentTimeMillis()).put("imza", imza)
-                f.writeText(veri.toString())
+                f.guvenliYaz(veri.toString())
             }
         }
         val v = veri ?: return Raf(p.ad, emptyList(), true)
@@ -536,11 +562,11 @@ object Oneriler {
             if (n.optString("id") in izlenenIdler) continue
             val c = n.getJSONObject("content")
             val url = teklif(n, p.kod) ?: continue
-            val poster = c.optString("posterUrl").ifBlank { null }?.let { resimAdresi(it, "s332") } ?: continue
+            val poster = c.yazi("posterUrl").ifBlank { null }?.let { resimAdresi(it, "s332") } ?: continue
             var ortak = 0
             c.optJSONArray("genres")?.let { g -> for (j in 0 until g.length()) if (g.getJSONObject(j).optString("shortName") in turler) ortak++ }
-            liste += (ortak * 100 - i) to JSONObject().put("id", n.optString("id")).put("ad", c.optString("title"))
-                .put("yil", c.optString("originalReleaseYear")).put("poster", poster).put("url", url)
+            liste += (ortak * 100 - i) to JSONObject().put("id", n.optString("id")).put("ad", c.yazi("title"))
+                .put("yil", c.yazi("originalReleaseYear")).put("poster", poster).put("url", url)
         }
         val ogeler = JSONArray()
         liste.sortedByDescending { it.first }.take(24).forEach { ogeler.put(it.second) }
@@ -552,7 +578,7 @@ object Oneriler {
         if (x.genel || x.paket == Izlenen.YOUTUBE) return null
         val kod = PLATFORMLAR.firstOrNull { it.paket == x.paket }?.kod
         // Dizilerde başlık genelde bölüm adı, dizinin adı alt satırda olur; ikisini de dene.
-        val aday = listOf(x.alt, x.baslik).map { it.substringBefore(":").substringBefore(" - ").trim() }.filter { it.length >= 2 }.distinct()
+        val aday = listOf(x.alt, x.baslik).filter { a -> a.any { it.isLetter() } }.map { it.substringBefore(":").substringBefore(" - ").trim() }.filter { it.length >= 2 }.distinct()
         for (s in aday) jwAra(ctx, s, kod, getirilsin)?.let { return it }
         return null
     }
@@ -566,7 +592,7 @@ object Oneriler {
         val t = n.optJSONArray("offers") ?: return null
         for (i in 0 until t.length()) {
             val o = t.getJSONObject(i)
-            if (o.optJSONObject("package")?.optString("shortName") == kod) return o.optString("standardWebURL").ifBlank { null }
+            if (o.optJSONObject("package")?.optString("shortName") == kod) return o.yazi("standardWebURL").ifBlank { null }
         }
         return null
     }

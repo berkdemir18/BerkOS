@@ -135,8 +135,20 @@ object Kabuk {
 
     private fun anahtar(ctx: Context): KeyPair {
         onbellek?.let { return it }
-        val ozel = File(ctx.filesDir, "adb.key")
-        val acik = File(ctx.filesDir, "adb.pub")
+        val dizin = ctx.noBackupFilesDir
+        val ozel = File(dizin, "adb.key")
+        val acik = File(dizin, "adb.pub")
+        // Eski sürümden kalan anahtar varsa yedekleme dışı klasöre taşı (yeniden eşleme gerekmesin).
+        val eskiOzel = File(ctx.filesDir, "adb.key")
+        val eskiAcik = File(ctx.filesDir, "adb.pub")
+        if (!ozel.exists() && eskiOzel.exists() && eskiAcik.exists()) {
+            runCatching {
+                ozel.writeBytes(eskiOzel.readBytes())
+                acik.writeBytes(eskiAcik.readBytes())
+                eskiOzel.delete()
+                eskiAcik.delete()
+            }
+        }
         val kf = KeyFactory.getInstance("RSA")
         val k = if (ozel.exists() && acik.exists()) {
             KeyPair(kf.generatePublic(X509EncodedKeySpec(acik.readBytes())), kf.generatePrivate(PKCS8EncodedKeySpec(ozel.readBytes())))

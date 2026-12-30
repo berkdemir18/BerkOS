@@ -51,7 +51,10 @@ class MacDetay(private val ctx: Context, private val mac: Mac) {
     private val tazele = object : Runnable {
         override fun run() {
             if (kapandi) return
-            getir()
+            // Maç bitti: artık değişmez, yarım dakikada bir baştan çizilmesin.
+            if (ozet?.durum == "post") return
+            // Üstünde başka uygulama açıkken ("Maçı aç") boşuna indirme.
+            if (!kok.isAttachedToWindow || kok.windowVisibility == View.VISIBLE) getir()
             val o = ozet
             // Oynanırken dakikada bir, başlamadan önce geri sayım için yarım dakikada bir.
             ana.postDelayed(this, if (o?.durum == "in") 60_000 else 30_000)
@@ -70,6 +73,9 @@ class MacDetay(private val ctx: Context, private val mac: Mac) {
     }
 
     fun kapat() { kapandi = true; ana.removeCallbacksAndMessages(null) }
+
+    /** Özet gelene kadar karttaki bilgi geçerli (biten maç "Başlıyor" görünmesin). */
+    private fun durum(o: MacOzeti?) = o?.durum ?: when { mac.canli -> "in"; mac.bitti -> "post"; else -> "pre" }
 
     private fun getir() {
         if (mac.id.isBlank()) return
@@ -145,7 +151,7 @@ class MacDetay(private val ctx: Context, private val mac: Mac) {
         }
         k.addView(takim(o?.ev?.ad ?: mac.ev, o?.ev?.logo ?: mac.evLogo), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val orta = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val durum = o?.durum ?: if (mac.canli) "in" else "pre"
+        val durum = durum(o)
         when (durum) {
             "pre" -> {
                 val kalan = Duration.between(LocalDateTime.now(), o?.zaman ?: mac.zaman)
@@ -156,7 +162,7 @@ class MacDetay(private val ctx: Context, private val mac: Mac) {
                 val skor = if (o != null) "${o.ev.skor}  –  ${o.dep.skor}" else mac.skor.replace("-", "  –  ")
                 orta.addView(yazi(skor, Yazi.serif, 76f, Salon.MUREKKEP).apply { includeFontPadding = false; gravity = Gravity.CENTER })
                 val alt = if (durum == "in") "CANLI · ${o?.dakika.orEmpty()}" else "MAÇ SONU"
-                orta.addView(yazi(alt, Yazi.sansKalin, 13f, if (durum == "in") Salon.PIRINC else Salon.SOLUK, 0.18f).apply { setPadding(0, dp(6), 0, 0) })
+                orta.addView(yazi(alt, Yazi.sansKalin, 13f, if (durum == "in") Salon.PIRINC else Salon.SOLUK, 0.18f).apply { setPadding(0, dp(6), 0, 0); gravity = Gravity.CENTER })
             }
         }
         orta.addView(yazi(o?.lig?.ifBlank { null } ?: mac.lig, Yazi.sans, 13f, Salon.MUREKKEP).apply { setPadding(0, dp(4), 0, 0); gravity = Gravity.CENTER; alpha = 0.8f })
@@ -177,7 +183,7 @@ class MacDetay(private val ctx: Context, private val mac: Mac) {
 
     private fun dugmeler(o: MacOzeti?): LinearLayout {
         val s = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
-        val durum = o?.durum ?: if (mac.canli) "in" else "pre"
+        val durum = durum(o)
         // beIN maçın kendisine link vermiyor, ana sayfası açılıyor; açılana kadar (~2 sn) düğme ne olduğunu söylesin.
         if (durum != "post") s.addView(dugme("Maçı aç") { d ->
             d.text = "beIN açılıyor…"

@@ -71,7 +71,14 @@ object Ag {
         }
     }
 
-    fun dosyaya(url: String, hedef: File) {
+    /** Aynı dosya aynı anda iki yerden istenince (aynı logo hem listede hem kadranda) biri ötekinin yarım dosyasını bozmasın. */
+    private val inenler = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    fun dosyaya(url: String, hedef: File) = synchronized(inenler.getOrPut(hedef.path) { Any() }) {
+        if (!hedef.exists()) indir(url, hedef)
+    }
+
+    private fun indir(url: String, hedef: File) {
         val c = baglan(url)
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}: $url")
